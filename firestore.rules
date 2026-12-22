@@ -1,0 +1,441 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------------------------------------------------------
+    // Global Safety Net (Default Deny)
+    // ---------------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Hardened Primitive Helpers
+    // ---------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // Trusted RBAC Admin Lookup (never trusts client claims or profile role field)
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'kingmuchhal68@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidShortString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isSafePhotoUrl(val) {
+      return val is string && val.size() <= 500 && (val == '' || val.matches('^https://.*'));
+    }
+
+    // ---------------------------------------------------------
+    // Validation Blueprints (Anti-Update-Gap)
+    // ---------------------------------------------------------
+    function isValidUserAccount(data) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'email',
+          'photoURL',
+          'role',
+          'balance',
+          'totalAdded',
+          'totalDeducted',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'email',
+          'photoURL',
+          'role',
+          'balance',
+          'totalAdded',
+          'totalDeducted',
+          'status',
+          'createdAt',
+          'updatedAt',
+          'lastTxId',
+          'lastAuditId'
+        ])
+        && isValidId(data.uid)
+        && isValidShortString(data.displayName, 1, 80)
+        && isValidShortString(data.email, 3, 120)
+        && isSafePhotoUrl(data.photoURL)
+        && data.role in ['user', 'admin']
+        && data.balance is int && data.balance >= 0
+        && data.totalAdded is int && data.totalAdded >= 0
+        && data.totalDeducted is int && data.totalDeducted >= 0
+        && data.status in ['active', 'suspended']
+        && (!('lastTxId' in data) || isValidId(data.lastTxId))
+        && (!('lastAuditId' in data) || isValidId(data.lastAuditId))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'grantedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'grantedBy', 'grantedAt'])
+        && isValidId(data.uid)
+        && isValidShortString(data.email, 3, 120)
+        && isValidId(data.grantedBy)
+        && data.grantedAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+          'targetUid',
+          'targetName',
+          'targetEmail',
+          'adminUid',
+          'adminEmail',
+          'type',
+          'amount',
+          'previousBalance',
+          'newBalance',
+          'reason',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'targetUid',
+          'targetName',
+          'targetEmail',
+          'adminUid',
+          'adminEmail',
+          'type',
+          'amount',
+          'previousBalance',
+          'newBalance',
+          'reason',
+          'createdAt'
+        ])
+        && isValidId(data.targetUid)
+        && isValidShortString(data.targetName, 1, 80)
+        && isValidShortString(data.targetEmail, 3, 120)
+        && isValidId(data.adminUid)
+        && isValidShortString(data.adminEmail, 3, 120)
+        && data.type in ['ADD', 'DEDUCT']
+        && data.amount is int && data.amount >= 1
+        && data.previousBalance is int && data.previousBalance >= 0
+        && data.newBalance is int && data.newBalance >= 0
+        && (
+          (data.type == 'ADD' && data.newBalance == data.previousBalance + data.amount) ||
+          (data.type == 'DEDUCT' && data.newBalance == data.previousBalance - data.amount)
+        )
+        && isValidShortString(data.reason, 3, 240)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'actorUid',
+          'actorEmail',
+          'eventType',
+          'targetUid',
+          'targetLabel',
+          'summary',
+          'reason',
+          'delta',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'actorUid',
+          'actorEmail',
+          'eventType',
+          'targetUid',
+          'targetLabel',
+          'summary',
+          'reason',
+          'delta',
+          'createdAt'
+        ])
+        && isValidId(data.actorUid)
+        && isValidShortString(data.actorEmail, 3, 120)
+        && data.eventType in [
+          'POINTS_ADDED',
+          'POINTS_DEDUCTED',
+          'ROLE_GRANTED',
+          'ROLE_REVOKED',
+          'ACCOUNT_STATUS_CHANGED',
+          'MODULE_TOGGLED'
+        ]
+        && data.targetUid is string && data.targetUid.size() <= 128
+        && isValidShortString(data.targetLabel, 1, 120)
+        && isValidShortString(data.summary, 3, 240)
+        && isValidShortString(data.reason, 3, 240)
+        && data.delta is int
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSystemConfig(data) {
+      return data.keys().hasAll(['disabledModules', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['disabledModules', 'updatedBy', 'updatedAt'])
+        && data.disabledModules is map
+        && data.disabledModules.size() <= 25
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrediction(data) {
+      return data.keys().hasAll([
+          'uid',
+          'userName',
+          'matchId',
+          'matchTitle',
+          'sport',
+          'league',
+          'matchWinner',
+          'matchWinnerCode',
+          'matchWinnerOutcome',
+          'totalScorePick',
+          'overUnderPick',
+          'playerPick',
+          'status',
+          'result',
+          'scoreSummary',
+          'confirmedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'userName',
+          'matchId',
+          'matchTitle',
+          'sport',
+          'league',
+          'matchWinner',
+          'matchWinnerCode',
+          'matchWinnerOutcome',
+          'totalScorePick',
+          'overUnderPick',
+          'playerPick',
+          'status',
+          'result',
+          'scoreSummary',
+          'confirmedAt'
+        ])
+        && isValidId(data.uid)
+        && isValidShortString(data.userName, 1, 80)
+        && data.matchId is string && data.matchId.size() >= 1 && data.matchId.size() <= 64 && data.matchId.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidShortString(data.matchTitle, 3, 160)
+        && isValidShortString(data.sport, 2, 40)
+        && isValidShortString(data.league, 2, 80)
+        && isValidShortString(data.matchWinner, 1, 80)
+        && isValidShortString(data.matchWinnerCode, 1, 12)
+        && data.matchWinnerOutcome in ['home', 'draw', 'away']
+        && isValidShortString(data.totalScorePick, 1, 80)
+        && isValidShortString(data.overUnderPick, 1, 80)
+        && isValidShortString(data.playerPick, 1, 120)
+        && data.status in ['CONFIRMED', 'SETTLED']
+        && data.result in ['PENDING', 'WON', 'PARTIAL', 'MISSED']
+        && data.scoreSummary is string && data.scoreSummary.size() <= 160
+        && data.confirmedAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // /users/{userId} — Authoritative Wallets & Profiles
+    // ---------------------------------------------------------
+    match /users/{userId} {
+      // PII isolation: owners may read only their own profile; admins may read/list all users
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      // Self-registration: strictly zero balance and 'user' role (unless verified bootstrapped admin)
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isValidUserAccount(incoming())
+        && incoming().uid == userId
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && incoming().balance == 0
+        && incoming().totalAdded == 0
+        && incoming().totalDeducted == 0
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          incoming().role == 'user' ||
+          (incoming().role == 'admin' && isAdmin())
+        );
+
+      // Action-Based Update:
+      // Tier 1 (Admin): adjust balance/totals, role, or account status
+      // Tier 2 (Owner): ONLY update displayName, photoURL, updatedAt (CANNOT touch balance/role/status)
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidUserAccount(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && (
+            // Admin ADD points: must atomically write matching /transactions and /auditLogs docs
+            (incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'totalAdded', 'lastTxId', 'lastAuditId', 'updatedAt']) &&
+              'lastTxId' in incoming() && 'lastAuditId' in incoming() &&
+              incoming().balance > existing().balance &&
+              incoming().totalAdded == existing().totalAdded + (incoming().balance - existing().balance) &&
+              getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.targetUid == userId &&
+              getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.type == 'ADD' &&
+              getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.previousBalance == existing().balance &&
+              getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.newBalance == incoming().balance &&
+              getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.amount == (incoming().balance - existing().balance) &&
+              getAfter(/databases/$(database)/documents/auditLogs/$(incoming().lastAuditId)).data.eventType == 'POINTS_ADDED' &&
+              getAfter(/databases/$(database)/documents/auditLogs/$(incoming().lastAuditId)).data.targetUid == userId &&
+              getAfter(/databases/$(database)/documents/auditLogs/$(incoming().lastAuditId)).data.delta == (incoming().balance - existing().balance)) ||
+            // Admin DEDUCT points: must atomically write matching /transactions and /auditLogs docs
+            (incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'totalDeducted', 'lastTxId', 'lastAuditId', 'updatedAt']) &&
+              'lastTxId' in incoming() && 'lastAuditId' in incoming() &&
+              incoming().balance < existing().balance &&
+              incoming().totalDeducted == existing().totalDeducted + (existing().balance - incoming().balance) &&
+              getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.targetUid == userId &&
+              getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.type == 'DEDUCT' &&
+              getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.previousBalance == existing().balance &&
+              getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.newBalance == incoming().balance &&
+              getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.amount == (existing().balance - incoming().balance) &&
+              getAfter(/databases/$(database)/documents/auditLogs/$(incoming().lastAuditId)).data.eventType == 'POINTS_DEDUCTED' &&
+              getAfter(/databases/$(database)/documents/auditLogs/$(incoming().lastAuditId)).data.targetUid == userId &&
+              getAfter(/databases/$(database)/documents/auditLogs/$(incoming().lastAuditId)).data.delta == (incoming().balance - existing().balance)) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )) ||
+          (isOwner(userId) &&
+            existing().status == 'active' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt'])
+          )
+        );
+
+      // Account deletion forbidden from client SDK to preserve audit trail integrity
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // /admins/{adminUid} — Trusted RBAC Marker Collection
+    // ---------------------------------------------------------
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(adminUid)
+        && isValidAdminRecord(incoming())
+        && incoming().uid == adminUid
+        && incoming().grantedBy == request.auth.uid
+        && incoming().grantedAt == request.time;
+
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(adminUid) && adminUid != request.auth.uid;
+    }
+
+    // ---------------------------------------------------------
+    // /transactions/{txId} — Immutable Virtual Points Ledger
+    // ---------------------------------------------------------
+    match /transactions/{txId} {
+      allow get: if isSignedIn() && isValidId(txId) && (existing().targetUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.targetUid == request.auth.uid || isAdmin());
+
+      allow create: if isAdmin()
+        && isValidId(txId)
+        && isValidTransaction(incoming())
+        && incoming().adminUid == request.auth.uid
+        && incoming().adminEmail == request.auth.token.email
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/users/$(incoming().targetUid));
+
+      allow update, delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // /auditLogs/{logId} — Immutable Admin Audit Trail
+    // ---------------------------------------------------------
+    match /auditLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(logId)
+        && isValidAuditLog(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().actorEmail == request.auth.token.email
+        && incoming().createdAt == request.time;
+
+      allow update, delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // /systemConfig/{configId} — Admin Module Toggles
+    // ---------------------------------------------------------
+    match /systemConfig/{configId} {
+      allow get: if isSignedIn() && isValidId(configId);
+      allow list: if false;
+
+      allow create, update: if isAdmin()
+        && isValidId(configId)
+        && isValidSystemConfig(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // /predictions/{predictionId} — Free Confirmed Predictions
+    // Deterministic doc ID pred_{uid}_{matchId} prevents duplicates
+    // ---------------------------------------------------------
+    match /predictions/{predictionId} {
+      allow get: if isSignedIn() && isValidId(predictionId) && (
+        isAdmin() ||
+        (resource != null && existing().uid == request.auth.uid) ||
+        (resource == null && predictionId.matches('^pred_' + request.auth.uid + '_[a-zA-Z0-9_\\-]+$'))
+      );
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+
+      allow create: if isVerified()
+        && isValidId(predictionId)
+        && isValidPrediction(incoming())
+        && incoming().uid == request.auth.uid
+        && predictionId == ('pred_' + request.auth.uid + '_' + incoming().matchId)
+        && incoming().status == 'CONFIRMED'
+        && incoming().result == 'PENDING'
+        && incoming().scoreSummary == ''
+        && incoming().confirmedAt == request.time;
+
+      // Only verified admins can record final prediction outcomes; users cannot edit or forge results
+      allow update: if isAdmin()
+        && isValidId(predictionId)
+        && isValidPrediction(incoming())
+        && incoming().uid == existing().uid
+        && incoming().matchId == existing().matchId
+        && incoming().confirmedAt == existing().confirmedAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'result', 'scoreSummary']);
+
+      allow delete: if false;
+    }
+  }
+}

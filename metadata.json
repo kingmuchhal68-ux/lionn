@@ -1,0 +1,6 @@
+{
+  "name": "LION EXCHANGE",
+  "description": "Luxury black and gold sports live-score and table game simulation platform using fictional demo points only. No real money, deposits, withdrawals, or cash prizes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

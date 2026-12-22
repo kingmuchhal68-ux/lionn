@@ -1,0 +1,110 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Cinzel", Georgia, serif;
+  --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  --color-obsidian: #0A0A0B;
+  --color-surface: #121215;
+  --color-elevated: #18181C;
+  --color-gold: #D4AF37;
+  --color-gold-bright: #E8C96A;
+  --color-gold-dim: #9E7B1F;
+  --color-ivory: #F4F1EA;
+  --color-muted: #A39E93;
+}
+
+@layer base {
+  html {
+    background-color: #0A0A0B;
+    color: #F4F1EA;
+    font-family: "DM Sans", system-ui, -apple-system, sans-serif;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    overflow-x: hidden;
+    letter-spacing: 0.008em;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: "Cinzel", Georgia, serif;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Luxury gold hairline utility & subtle scrollbar */
+.gold-hairline {
+  border-color: rgba(212, 175, 55, 0.16);
+}
+
+.gold-hairline-strong {
+  border-color: rgba(212, 175, 55, 0.34);
+}
+
+.gold-text-gradient {
+  background: linear-gradient(135deg, #F3DFA0 0%, #D4AF37 52%, #A98220 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.gold-button {
+  background: linear-gradient(135deg, #E3C25D 0%, #D4AF37 55%, #B89122 100%);
+  color: #0A0A0B;
+}
+
+.gold-button:hover:not(:disabled) {
+  background: linear-gradient(135deg, #EDD17A 0%, #DFBC49 55%, #C59D2B 100%);
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0A0A0B;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(212, 175, 55, 0.28);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(212, 175, 55, 0.5);
+}
+
+/* Slot reel shimmer */
+@keyframes reelSpin {
+  0% {
+    transform: translateY(-10%);
+    opacity: 0.65;
+  }
+  50% {
+    transform: translateY(10%);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateY(-10%);
+    opacity: 0.65;
+  }
+}
+
+.animate-reel-spin {
+  animation: reelSpin 0.18s linear infinite;
+}
+
+/* Respect reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

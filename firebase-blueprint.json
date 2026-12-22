@@ -1,0 +1,410 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "User Account",
+      "description": "Authenticated LION EXCHANGE account profile and authoritative admin-controlled fictional demo points wallet.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Public display name shown in dashboards."
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120,
+          "description": "User email address (restricted to owner and admin reads)."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500,
+          "pattern": "^(|https://.*)$",
+          "description": "Optional HTTPS avatar URL."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "admin"],
+          "description": "RBAC role controlled exclusively by admins."
+        },
+        "balance": {
+          "type": "integer",
+          "description": "Fictional demo points balance (>= 0, no fixed admin cap). Controlled exclusively by admins."
+        },
+        "totalAdded": {
+          "type": "integer",
+          "description": "Cumulative fictional demo points credited by admins."
+        },
+        "totalDeducted": {
+          "type": "integer",
+          "description": "Cumulative fictional demo points deducted by admins."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "suspended"],
+          "description": "Account status controlled by admins."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when account was initialized."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update."
+        },
+        "lastTxId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Transaction ID atomically paired with the most recent admin balance adjustment."
+        },
+        "lastAuditId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Audit log ID atomically paired with the most recent admin balance adjustment."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "photoURL",
+        "role",
+        "balance",
+        "totalAdded",
+        "totalDeducted",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "Admin Role Marker",
+      "description": "Trusted database record granting admin RBAC privileges to the keyed Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "grantedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "grantedBy", "grantedAt"]
+    },
+    "PointsTransaction": {
+      "title": "Points Transaction",
+      "description": "Immutable append-only record of every admin-executed virtual demo points credit or deduction.",
+      "type": "object",
+      "properties": {
+        "targetUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "targetEmail": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "adminUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "adminEmail": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "type": {
+          "type": "string",
+          "enum": ["ADD", "DEDUCT"]
+        },
+        "amount": {
+          "type": "integer",
+          "description": "Positive integer (>= 1, no fixed admin cap)."
+        },
+        "previousBalance": {
+          "type": "integer"
+        },
+        "newBalance": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "targetUid",
+        "targetName",
+        "targetEmail",
+        "adminUid",
+        "adminEmail",
+        "type",
+        "amount",
+        "previousBalance",
+        "newBalance",
+        "reason",
+        "createdAt"
+      ]
+    },
+    "AuditLog": {
+      "title": "Admin Audit Log",
+      "description": "Immutable append-only audit trail recording privileged admin actions, role updates, and balance adjustments.",
+      "type": "object",
+      "properties": {
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorEmail": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "eventType": {
+          "type": "string",
+          "enum": [
+            "POINTS_ADDED",
+            "POINTS_DEDUCTED",
+            "ROLE_GRANTED",
+            "ROLE_REVOKED",
+            "ACCOUNT_STATUS_CHANGED",
+            "MODULE_TOGGLED"
+          ]
+        },
+        "targetUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "targetLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 240
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 240
+        },
+        "delta": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "actorUid",
+        "actorEmail",
+        "eventType",
+        "targetUid",
+        "targetLabel",
+        "summary",
+        "reason",
+        "delta",
+        "createdAt"
+      ]
+    },
+    "SystemConfig": {
+      "title": "System Configuration",
+      "description": "Admin-managed platform simulation configuration (disabled modules and engine defaults).",
+      "type": "object",
+      "properties": {
+        "disabledModules": {
+          "type": "object",
+          "description": "Bounded map of paused module flags."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["disabledModules", "updatedBy", "updatedAt"]
+    },
+    "Prediction": {
+      "title": "Free Match Prediction",
+      "description": "Immutable user-confirmed, non-monetary sports prediction covering Match Winner, Total Runs/Score, Over/Under, and Player Performance. Never deducts virtual points.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "matchId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "matchTitle": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "sport": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "league": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "matchWinner": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "matchWinnerCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12
+        },
+        "matchWinnerOutcome": {
+          "type": "string",
+          "enum": ["home", "draw", "away"]
+        },
+        "totalScorePick": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "overUnderPick": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "playerPick": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "enum": ["CONFIRMED", "SETTLED"]
+        },
+        "result": {
+          "type": "string",
+          "enum": ["PENDING", "WON", "PARTIAL", "MISSED"]
+        },
+        "scoreSummary": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "confirmedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "userName",
+        "matchId",
+        "matchTitle",
+        "sport",
+        "league",
+        "matchWinner",
+        "matchWinnerCode",
+        "matchWinnerOutcome",
+        "totalScorePick",
+        "overUnderPick",
+        "playerPick",
+        "status",
+        "result",
+        "scoreSummary",
+        "confirmedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Authoritative user profiles and admin-controlled fictional demo points wallets."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted marker collection granting RBAC admin permissions."
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/PointsTransaction" },
+      "description": "Immutable append-only virtual points transaction ledger."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable append-only privileged admin audit logs."
+    },
+    "/systemConfig/{configId}": {
+      "schema": { "$ref": "#/entities/SystemConfig" },
+      "description": "Admin-controlled platform module toggles and simulation settings."
+    },
+    "/predictions/{predictionId}": {
+      "schema": { "$ref": "#/entities/Prediction" },
+      "description": "Free, non-monetary user-confirmed sports predictions keyed deterministically as pred_{uid}_{matchId} to prevent duplicate submissions."
+    }
+  }
+}
